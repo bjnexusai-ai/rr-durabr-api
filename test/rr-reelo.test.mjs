@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { createReelo, ReeloError, normalizePhone, normalizeLoyalty } from '../src/reelo.js';
+import { createReelo, ReeloError, normalizePhone, normalizeLoyalty, reeloTime } from '../src/reelo.js';
 
 // Example response from Reelo's docs (comments removed so it is valid JSON)
 const DOC = { status_code: 200, response: { loyalty_points: 10000, allow_redemption_today: true, min_bill_for_redemption: 100, total_redeemable_points: 200,
@@ -24,7 +24,7 @@ test('lookup builds the documented request and normalizes the documented respons
   const c = f.calls[0];
   assert.equal(c.u, 'https://capture-dev.reelo.io/v1/pos/integrations/VENDOR-1/rewards/customer');
   assert.equal(c.o.headers['Content-Type'], 'application/json'); assert.equal(c.o.method, 'POST');
-  assert.deepEqual(c.body, { customer_key: 'K-PORANKI', merchant_id: 'M-PORANKI', customer_mobile: 9876543210, table_number: '', number_of_pepole: '' });
+  assert.deepEqual(c.body, { customer_key: 'K-PORANKI', merchant_id: 'M-PORANKI', customer_mobile: 9876543210 });
   assert.equal(r.balance, 10000); assert.equal(r.allowRedemptionToday, true);
   assert.deepEqual(r.cashback, { active: true, percentage: 10, fixed: 0, minBill: 100, redeemablePoints: 200, capPercentOfBill: 30 });
   assert.equal(r.membership.active, true); assert.equal(r.membership.walletCredits, 1200); assert.equal(r.membership.type, 'wallet');
@@ -60,7 +60,7 @@ test('sendRedeemOtp sends coupon_code, points or wallet_credits exactly as docum
   assert.equal(f.calls[0].u, 'https://capture-dev.reelo.io/v1/pos/integrations/VENDOR-1/points/authenticate');
   assert.deepEqual(f.calls[0].body, { customer_key: 'K-PORANKI', merchant_id: 'M-PORANKI', customer_mobile: '9876543210', coupon_code: 'c2' }); assert.deepEqual(r, { sent: true, pointsValue: 0 });
   f = spy(reply(200, { status_code: 200, response: {} })); await createReelo(CFG(f, { authPhoneField: 'both' })).sendRedeemOtp('poranki', '9876543210', { points: 100 });
-  assert.deepEqual(f.calls[0].body, { customer_key: 'K-PORANKI', merchant_id: 'M-PORANKI', customer_mobile: '9876543210', phone: '9876543210', points: '100' });
+  assert.deepEqual(f.calls[0].body, { customer_key: 'K-PORANKI', merchant_id: 'M-PORANKI', customer_mobile: '9876543210', phone: '9876543210', points: 100 });
   await assert.rejects(createReelo(CFG(f)).sendRedeemOtp('poranki', '9876543210', {}), (e) => e.code === 'rejected');
 });
 test('redeemCoupon and redeemPoints follow the docs; redeemPoints accepts the empty body', async () => {
@@ -73,10 +73,53 @@ test('redeemCoupon and redeemPoints follow the docs; redeemPoints accepts the em
   assert.deepEqual(f.calls[0].body, { customer_key: 'K-PORANKI', merchant_id: 'M-PORANKI', customer_mobile: '9876543210', points: 100, otp: '4191', wallet_credits: '1200' }); assert.deepEqual(b, { redeemed: true, confirmWithLookup: true });
   await assert.rejects(createReelo(CFG(f)).redeemCoupon('poranki', '9876543210', 'c2', 'abc'), (e) => e.code === 'rejected');
 });
-test('undocumented endpoints refuse to guess', async () => {
-  const r = createReelo(CFG(reply(200, DOC)));
-  for (const m of ['captureBill', 'editBill', 'revertPoints', 'saleReturn', 'pushMenu', 'pushPaymentTypes']) await assert.rejects(r[m](), (e) => e.code === 'not_documented');
+const TXN = { id: 'T1', number: '1', type: 'take_away', payment_type: 'UPI', gross_amount: 100, net_amount: 105, amount: 105, order_time: '2026-12-09 12:00:00', order_from: 'own_website' };
+const OK = reply(200, { status_code: 200, response: {} });
+const U = 'https://capture-dev.reelo.io/v1/pos/integrations/VENDOR-1';
+const IDS = { customer_key: 'K-PORANKI', merchant_id: 'M-PORANKI' };
+
+test('captureBill: documented URL and body, 91 prefix by default, plain on request', async () => {
+  let f = spy(OK); const r = await createReelo(CFG(f)).captureBill('poranki', { customer: { mobile: '9876543210', name: 'A' }, transaction: TXN });
+  assert.equal(f.calls[0].u, U + '/bill/customer'); assert.equal(f.calls[0].o.method, 'POST');
+  assert.deepEqual(f.calls[0].body, { ...IDS, customer: { mobile: '919876543210', name: 'A' }, transaction: TXN });
+  assert.deepEqual(r, { captured: true, duplicate: false });
+  f = spy(OK); await createReelo(CFG(f, { billPhoneFormat: 'plain' })).captureBill('poranki', { customer: { mobile: '+91 9876543210' }, transaction: TXN });
+  assert.equal(f.calls[0].body.customer.mobile, '9876543210');
 });
+test('captureBill: duplicate is success; other refusals still throw; bad bills never reach Reelo', async () => {
+  const bill = { customer: { mobile: '9876543210' }, transaction: TXN };
+  assert.deepEqual(await createReelo(CFG(reply(400, { status_code: 400, message: 'Transaction already exists' }))).captureBill('poranki', bill), { captured: true, duplicate: true });
+  await assert.rejects(createReelo(CFG(reply(400, { message: 'Invalid mobile number' }))).captureBill('poranki', bill), (e) => e.code === 'rejected');
+  const f = spy(OK), r = createReelo(CFG(f));
+  await assert.rejects(r.captureBill('poranki', { ...bill, transaction: { ...TXN, id: '' } }), (e) => e.code === 'bad_request');
+  await assert.rejects(r.captureBill('poranki', { ...bill, transaction: { ...TXN, redemption: { reward_id: 'x', redeemed_amount: '5' } } }), (e) => e.code === 'bad_request');
+  assert.equal(f.calls.length, 0);
+});
+test('editBill, revertPoints, saleReturn follow the docs', async () => {
+  const f = spy(OK), r = createReelo(CFG(f));
+  await r.editBill('poranki', TXN); await r.revertPoints('poranki', 'T1');
+  const ret = { id: 'R1', reference_transaction_id: 'T1', refund_type: 'cash', gross_amount: 100, net_amount: 105, amount: 105, order_time: TXN.order_time };
+  await r.saleReturn('poranki', '9876543210', ret);
+  assert.deepEqual(f.calls.map((c) => [c.o.method, c.u]), [['PATCH', U + '/update-bill'], ['POST', U + '/revert-points'], ['POST', U + '/sale-return']]);
+  assert.deepEqual(f.calls[0].body, { ...IDS, transaction: TXN });
+  assert.deepEqual(f.calls[1].body, { transaction_id: 'T1', ...IDS });
+  assert.deepEqual(f.calls[2].body, { customer_mobile: '9876543210', merchant_id: 'M-PORANKI', transaction: { ...ret, order_type: 'sale_return' } });
+});
+test('pushMenu formats prices and refuses empty or repeated; payment types need the auth-key', async () => {
+  let f = spy(OK); await createReelo(CFG(f)).pushMenu('poranki', [{ id: 7, name: 'Biryani', price: 200 }]);
+  assert.equal(f.calls[0].u, U + '/menu');
+  assert.deepEqual(f.calls[0].body.items, [{ id: '7', name: 'Biryani', category_id: '', category: '', price: '200.0000' }]);
+  for (const bad of [[], [{ id: 1, name: 'a' }, { id: 1, name: 'b' }]]) await assert.rejects(createReelo(CFG(f)).pushMenu('poranki', bad), (e) => e.code === 'bad_request');
+  const types = [{ name: 'Cash', types: [] }];
+  await assert.rejects(createReelo(CFG(f)).pushPaymentTypes('poranki', types), (e) => e.code === 'not_configured');
+  f = spy(OK); await createReelo(CFG(f, { paymentAuthKey: 'AK' })).pushPaymentTypes('poranki', types);
+  assert.equal(f.calls[0].o.method, 'PATCH'); assert.equal(f.calls[0].o.headers['auth-key'], 'AK'); assert.equal(f.calls[0].u, U + '/payment-types');
+});
+test('error reasons are read from every documented shape', async () => {
+  for (const [body, re] of [[{ status_code: 400, response: { points_value: 'Customer does not have sufficient points' } }, /sufficient/], [{ error: 'Invalid JSON' }, /Invalid JSON/], [{ status_code: 400, message: 'Invalid OTP', correlationId: 'c-9' }, /Invalid OTP/]])
+    await assert.rejects(createReelo(CFG(reply(400, body))).redeemPoints('poranki', '9876543210', 1, '1234'), (e) => re.test(e.message) && e.correlationId === (body.correlationId || ''));
+});
+test('reeloTime is India time', () => { assert.equal(reeloTime(Date.UTC(2026, 11, 9, 20, 0, 5)), '2026-12-10 01:30:05'); });
 test('normalizeLoyalty is safe on a nearly empty response', () => {
   const n = normalizeLoyalty({}); assert.equal(n.balance, 0); assert.deepEqual(n.coupons, []); assert.equal(n.allowRedemptionToday, false); assert.equal(n.membership.active, false);
 });

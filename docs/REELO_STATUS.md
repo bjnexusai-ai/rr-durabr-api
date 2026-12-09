@@ -6,10 +6,16 @@ Reference: https://incredible-medovik-84994b.netlify.app/  Staging host: https:/
 - `tools/reelo-staging.mjs`: manual staging test (lookup, capture, otp, redeem, revert).
 - Already wired before this: balance lookup (`POST /api/loyalty/lookup`). `LOYALTY_PROVIDER` is still "none" in wrangler.toml.
 
-## Not wired (decide first)
-- Capture Bill after payment: only if Rista does NOT already send bills to Reelo (else double points).
-- Redemption at checkout: not in API contract v1.1; the quote total would have to include the discount.
-- `/verify` endpoint: not built.
+## Earning (built, OFF)
+`src/loyaltyearn.js`, run by the 10-minute cron. Switch on: `REELO_DOMAIN`, secrets `REELO_VENDOR_ID`, `REELO_MR_MERCHANT_ID`,
+`REELO_MR_CUSTOMER_KEY`, then `LOYALTY_PROVIDER=reelo` and `LOYALTY_EARN_LIVE=true`.
+BEFORE switching on: confirm Rista does not already send bills to Reelo; test a bill with an `RR-` id on staging.
+
+## Not done
+- Refund after an order is CONFIRMED: reverse points by hand.
+- Redemption at checkout (not in contract v1.1). Staging OTP was never delivered.
+- `/verify` endpoint. Website screens (rr-durbar repo) not checked.
+- Staging test: revert not yet confirmed here.
 
 ## Ask Reelo
 1. Bill mobile: plain 10 digits works (staging 9 Dec, 400 -> 452). With 91, Reelo said success but added nothing: ask why (txn RRTEST1796787026547).

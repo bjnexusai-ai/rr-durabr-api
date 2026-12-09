@@ -19,6 +19,7 @@ import { handleOrder } from './order.js';
 import { createOrderingHandler } from './ordering.js';
 import { makeSender } from './msg91.js';
 import { loyaltyLookup } from './loyalty.js';
+import { runLoyaltyEarn, earnEnabled } from './loyaltyearn.js';
 import { payuVerify } from './payuverify.js';
 import { makeOrderingQuote, withPaiseFields } from './quotemoney.js';
 import { createHealthHandler } from './health.js';
@@ -304,6 +305,7 @@ export default {
       housekeeping(env.DB).then(log('housekeeping'), fail('housekeeping')),
       expireUnpaid(env.DB, env, { payuVerify }).then(log('expiry'), fail('expiry')),
       ...(truthy(env.RISTA_PUSH_LIVE) ? [rista.retryPushes(env).then(log('rista-retry'), fail('rista-retry'))] : []),
+      ...(earnEnabled(env) ? [runLoyaltyEarn(env).then(log('loyalty-earn'), fail('loyalty-earn'))] : []),
     ]));
   },
 };

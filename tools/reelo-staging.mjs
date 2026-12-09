@@ -17,7 +17,7 @@ const reelo = createReelo({
     return { ok: res.ok, status: res.status, text: async () => text };
   }
 });
-const m = e.TEST_MOBILE, id = `RRTEST${Date.now()}`;
+const m = e.TEST_MOBILE, id = `RR-${Date.now()}`;          // same shape as a website order id
 const steps = {
   lookup: () => reelo.lookup('test', m),
   capture: () => reelo.captureBill('test', { customer: { mobile: m, name: 'Test' }, transaction: {

@@ -12,7 +12,7 @@ Reference: https://incredible-medovik-84994b.netlify.app/  Staging host: https:/
 - `/verify` endpoint: not built.
 
 ## Ask Reelo
-1. Bill `customer.mobile`: with 91 (field table) or plain 10 digits (overview)?
+1. Bill mobile: plain 10 digits works (staging 9 Dec, 400 -> 452). With 91, Reelo said success but added nothing: ask why (txn RRTEST1796787026547).
 2. Is /verify (they call us) needed for a website integration? How is that call authenticated?
 3. Is the field `number_of_people` (reference) or `number_of_pepole` (older docs)?
 4. Is OTP `points` a number (reference)? 

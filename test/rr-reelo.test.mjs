@@ -78,13 +78,13 @@ const OK = reply(200, { status_code: 200, response: {} });
 const U = 'https://capture-dev.reelo.io/v1/pos/integrations/VENDOR-1';
 const IDS = { customer_key: 'K-PORANKI', merchant_id: 'M-PORANKI' };
 
-test('captureBill: documented URL and body, 91 prefix by default, plain on request', async () => {
+test('captureBill: documented URL and body, plain 10 digits by default, 91 on request', async () => {
   let f = spy(OK); const r = await createReelo(CFG(f)).captureBill('poranki', { customer: { mobile: '9876543210', name: 'A' }, transaction: TXN });
   assert.equal(f.calls[0].u, U + '/bill/customer'); assert.equal(f.calls[0].o.method, 'POST');
-  assert.deepEqual(f.calls[0].body, { ...IDS, customer: { mobile: '919876543210', name: 'A' }, transaction: TXN });
+  assert.deepEqual(f.calls[0].body, { ...IDS, customer: { mobile: '9876543210', name: 'A' }, transaction: TXN });
   assert.deepEqual(r, { captured: true, duplicate: false });
-  f = spy(OK); await createReelo(CFG(f, { billPhoneFormat: 'plain' })).captureBill('poranki', { customer: { mobile: '+91 9876543210' }, transaction: TXN });
-  assert.equal(f.calls[0].body.customer.mobile, '9876543210');
+  f = spy(OK); await createReelo(CFG(f, { billPhoneFormat: '91' })).captureBill('poranki', { customer: { mobile: '+91 9876543210' }, transaction: TXN });
+  assert.equal(f.calls[0].body.customer.mobile, '919876543210');
 });
 test('captureBill: duplicate is success; other refusals still throw; bad bills never reach Reelo', async () => {
   const bill = { customer: { mobile: '9876543210' }, transaction: TXN };

@@ -1,6 +1,6 @@
 // Manual Reelo STAGING test. Run from the repo root:  node tools/reelo-staging.mjs <step>
 // Steps: lookup | capture | otp <points> | redeem <points> <otp> | revert <transactionId>
-// Env: REELO_VENDOR_ID, REELO_MERCHANT_ID, TEST_MOBILE (your own phone). Optional: REELO_CUSTOMER_KEY, REELO_DOMAIN, REELO_BILL_PHONE=plain
+// Env: REELO_VENDOR_ID, REELO_MERCHANT_ID, TEST_MOBILE (your own phone). Optional: REELO_CUSTOMER_KEY, REELO_DOMAIN, REELO_BILL_PHONE=91
 import { createReelo, reeloTime } from '../src/reelo.js';
 
 const e = process.env, [step, a, b] = process.argv.slice(2);
@@ -9,7 +9,7 @@ if (!/^https:\/\/(capture-dev|dev\.api)\.reelo\.io\/?$/.test(domain)) throw new 
 for (const k of ['REELO_VENDOR_ID', 'REELO_MERCHANT_ID', 'TEST_MOBILE']) if (!e[k]) throw new Error(`Set ${k}`);
 
 const reelo = createReelo({
-  domain, vendorId: e.REELO_VENDOR_ID, billPhoneFormat: e.REELO_BILL_PHONE || '91',
+  domain, vendorId: e.REELO_VENDOR_ID, billPhoneFormat: e.REELO_BILL_PHONE || 'plain',
   branches: { test: { merchantId: e.REELO_MERCHANT_ID, customerKey: e.REELO_CUSTOMER_KEY || 'rr-durbar-main' } },
   fetchImpl: async (url, opts) => {            // print exactly what Reelo answered
     const res = await fetch(url, opts), text = await res.text();

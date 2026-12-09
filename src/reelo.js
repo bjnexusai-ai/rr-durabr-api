@@ -4,7 +4,7 @@
 // No automatic retries here. Retrying captureBill with the SAME transaction id is safe (duplicate = already captured).
 //
 // config = { domain, vendorId, branches: { <branchCode>: { merchantId, customerKey } }, timeoutMs?, fetchImpl?, authPhoneField?,
-//            billPhoneFormat? ('91' default | 'plain': the docs contradict each other), paymentAuthKey? (payment types only) }
+//            billPhoneFormat? ('plain' default, confirmed on staging 9 Dec: a '91' bill returned 200 but added no points), paymentAuthKey? (payment types only) }
 // Secrets (merchantId, customerKey) come from Worker secrets or env, never from source or the browser.
 
 export class ReeloError extends Error {
@@ -29,7 +29,7 @@ const need = (obj, keys, what) => {
 };
 
 export function createReelo(config) {
-  const cfg = Object.assign({ timeoutMs: 8000, authPhoneField: 'customer_mobile', billPhoneFormat: '91' }, config || {});
+  const cfg = Object.assign({ timeoutMs: 8000, authPhoneField: 'customer_mobile', billPhoneFormat: 'plain' }, config || {});
   const doFetch = cfg.fetchImpl || ((...a) => fetch(...a));
 
   function branch(code) {
@@ -117,7 +117,7 @@ export function createReelo(config) {
       need(t, ['id', 'number', 'type', 'payment_type', 'gross_amount', 'net_amount', 'amount', 'order_time', 'order_from'], 'transaction');
       const r = t.redemption;
       if (r && r.reward_id && r.redeemed_amount) throw new ReeloError('bad_request', 'A bill takes a coupon or cashback, not both.');
-      const mobile = cfg.billPhoneFormat === 'plain' ? p : `91${p}`;
+      const mobile = cfg.billPhoneFormat === '91' ? `91${p}` : p;
       try {
         await call('/bill/customer', Object.assign({}, base, { customer: { ...c, mobile }, transaction: t }));
       } catch (e) {
